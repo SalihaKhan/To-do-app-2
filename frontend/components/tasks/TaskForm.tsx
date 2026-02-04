@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import Input from './Input';
-import Button from './Button';
+import Input from '@/components/shared/Input';
+import Button from '@/components/shared/Button';
 
 interface TaskFormProps {
   initialData?: {
@@ -68,25 +68,29 @@ const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, onCancel }) 
         />
       </div>
 
-      <div className="flex items-center">
-        <input
-          type="checkbox"
-          id="completed"
-          checked={completed}
-          onChange={(e) => setCompleted(e.target.checked)}
-          className="h-5 w-5 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
-        />
-        <label htmlFor="completed" className="ml-3 block text-sm text-slate-700">
-          Mark as completed
-        </label>
-      </div>
+      <Input
+        type="checkbox"
+        label="Mark as completed"
+        checked={completed}
+        onChange={(e) => setCompleted(e.target.checked)}
+        as="checkbox"
+      />
 
-      <div className="flex flex-col sm:flex-row sm:space-x-4 space-y-4 sm:space-y-0 pt-4">
-        <Button type="submit" className="py-3 flex-1">
+      <div className="flex flex-col sm:flex-row sm:space-x-4 space-y-4 sm:space-y-0 pt-2">
+        <Button
+          type="submit"
+          variant="primary"
+          className="flex-1"
+        >
           {initialData ? 'Update Task' : 'Create Task'}
         </Button>
         {onCancel && (
-          <Button type="button" variant="secondary" onClick={onCancel} className="py-3 flex-1">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onCancel}
+            className="flex-1"
+          >
             Cancel
           </Button>
         )}

@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
+import Button from '../shared/Button';
 
 interface NavigationProps {
   currentUser?: {
@@ -44,12 +45,13 @@ const Navigation: React.FC<NavigationProps> = ({ currentUser }) => {
                 {currentUser ? (
                   <>
                     <span className="text-gray-700">Welcome, {currentUser.email}</span>
-                    <button
+                    <Button
                       onClick={handleLogout}
-                      className="bg-gray-200 text-gray-800 px-3 py-2 rounded-md text-sm font-medium hover:bg-gray-300"
+                      variant="outline"
+                      size="sm"
                     >
                       Logout
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   <>
@@ -96,12 +98,13 @@ const Navigation: React.FC<NavigationProps> = ({ currentUser }) => {
           </div>
           <div className="mt-3 space-y-1">
             {currentUser ? (
-              <button
+              <Button
                 onClick={handleLogout}
-                className="block px-4 py-2 text-base font-medium text-gray-500 hover:text-gray-800 hover:bg-gray-100 w-full text-left"
+                variant="ghost"
+                className="w-full text-left"
               >
                 Logout
-              </button>
+              </Button>
             ) : (
               <>
                 <Link

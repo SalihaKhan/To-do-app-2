@@ -1,11 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { taskAPI } from '@/lib/api';
-import TaskCard from '@/components/ui/TaskCard';
-import Button from '@/components/ui/Button';
-import Header from '@/components/ui/Header';
+import TaskCard from '@/components/tasks/TaskCard';
+import TaskFilters from '@/components/tasks/TaskFilters';
+import TaskList from '@/components/tasks/TaskList';
+import Button from '@/components/shared/Button';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -13,29 +15,61 @@ interface Task {
   id: string;
   title: string;
   description?: string;
-  completed: boolean;
-  createdAt: string;
-  updatedAt: string;
+  status: string;
+  priority: string;
+  due_date?: Date;
+  user_id: string;
+  category_id?: string;
+  created_at: string;
+  updated_at: string;
 }
 
 const TaskListPage = () => {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const searchParams = useSearchParams();
+
+  // Initialize filters from URL params
+  const initialStatus = (searchParams.get('status') as 'all' | 'active' | 'completed' | 'high' | 'medium' | 'low') || 'all';
+  const initialSort = (searchParams.get('sort') as 'created_desc' | 'created_asc' | 'title_asc' | 'title_desc') || 'created_desc';
+  const initialSearch = searchParams.get('search') || '';
+
+  const [filters, setFilters] = useState({
+    status: initialStatus,
+    sort: initialSort,
+    search: initialSearch
+  });
+
+  // Update filters when URL params change
+  useEffect(() => {
+    const urlStatus = (searchParams.get('status') as 'all' | 'active' | 'completed' | 'high' | 'medium' | 'low') || 'all';
+    const urlSort = (searchParams.get('sort') as 'created_desc' | 'created_asc' | 'title_asc' | 'title_desc') || 'created_desc';
+    const urlSearch = searchParams.get('search') || '';
+
+    setFilters(prevFilters => {
+      // Only update if the URL params actually differ from current state
+      if (prevFilters.status !== urlStatus || prevFilters.sort !== urlSort || prevFilters.search !== urlSearch) {
+        return {
+          status: urlStatus,
+          sort: urlSort,
+          search: urlSearch
+        };
+      }
+      return prevFilters;
+    });
+  }, [searchParams]);
 
   useEffect(() => {
     fetchTasks();
-  }, []);
+  }, []); // Only fetch once on mount, not when filters change
 
   const fetchTasks = async () => {
     try {
       setLoading(true);
-      const { user } = useAuth();
-      if (user) {
-        const data = await taskAPI.getAll(user.id);
-        setTasks(data.tasks || data);
-        setError(null);
-      }
+      const data = await taskAPI.getAll();
+      setTasks(data);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch tasks');
     } finally {
@@ -43,97 +77,139 @@ const TaskListPage = () => {
     }
   };
 
+  const handleFilterChange = useCallback((newFilters: {
+    status: 'all' | 'active' | 'completed' | 'high' | 'medium' | 'low';
+    sort: 'created_desc' | 'created_asc' | 'title_asc' | 'title_desc';
+    search: string;
+  }) => {
+    setFilters(newFilters);
+  }, []);
+
+  // Apply filters and sorting to tasks
+  const filteredAndSortedTasks = useMemo(() => {
+    let result = [...tasks];
+
+    // Apply status filter
+    if (filters.status !== 'all') {
+      switch (filters.status) {
+        case 'active':
+          result = result.filter(task => task.status !== 'completed');
+          break;
+        case 'completed':
+          result = result.filter(task => task.status === 'completed');
+          break;
+        case 'high':
+          result = result.filter(task => task.priority.toLowerCase() === 'high');
+          break;
+        case 'medium':
+          result = result.filter(task => task.priority.toLowerCase() === 'medium');
+          break;
+        case 'low':
+          result = result.filter(task => task.priority.toLowerCase() === 'low');
+          break;
+      }
+    }
+
+    // Apply search filter
+    if (filters.search) {
+      const searchTerm = filters.search.toLowerCase();
+      result = result.filter(task =>
+        task.title.toLowerCase().includes(searchTerm) ||
+        (task.description && task.description.toLowerCase().includes(searchTerm))
+      );
+    }
+
+    // Apply sorting
+    switch (filters.sort) {
+      case 'created_asc':
+        result.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+        break;
+      case 'created_desc':
+        result.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+        break;
+      case 'title_asc':
+        result.sort((a, b) => a.title.localeCompare(b.title));
+        break;
+      case 'title_desc':
+        result.sort((a, b) => b.title.localeCompare(a.title));
+        break;
+    }
+
+    return result;
+  }, [tasks, filters.status, filters.sort, filters.search]);
+
   const { user } = useAuth();
 
   const handleDelete = async (id: string) => {
-    if (window.confirm('Are you sure you want to delete this task?')) {
-      try {
-        await taskAPI.delete(user.id, id);
-        setTasks(tasks.filter(task => task.id !== id));
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to delete task');
-      }
+    // Optimistic UI: immediately remove from UI
+    setTasks(tasks.filter(task => task.id !== id));
+
+    try {
+      await taskAPI.delete(id);
+    } catch (err) {
+      // If API call fails, revert the optimistic update
+      setError(err instanceof Error ? err.message : 'Failed to delete task');
+      // Refetch tasks to restore the deleted task if the API call failed
+      fetchTasks();
     }
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-xl">Loading tasks...</div>
+      <div className="min-h-[calc(100vh-128px)] flex items-center justify-center">
+        <div className="text-xl text-slate-600">Loading tasks...</div>
       </div>
     );
   }
 
   return (
     <ProtectedRoute>
-      <div className="min-h-screen bg-slate-50">
-        <Header title="Todo App" showAuthLinks={false} />
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
-            <div>
-              <h1 className="text-3xl font-bold text-indigo-600">Your Tasks</h1>
-              <p className="text-slate-600 mt-2">Manage your tasks efficiently</p>
-            </div>
-            <Link href="/tasks/create">
-              <Button>Create New Task</Button>
-            </Link>
+      <div className="min-h-[calc(100vh-128px)]">
+        <div className="mb-8">
+          <h1 className="heading-primary">Your Tasks</h1>
+          <p className="text-body mt-2">Manage your tasks efficiently</p>
+        </div>
+
+        <TaskFilters onFilterChange={handleFilterChange} />
+
+        {error && (
+          <div className="card mb-6 animate-fadeInUp">
+            <div className="text-sm text-error">{error}</div>
           </div>
+        )}
 
-          {error && (
-            <div className="rounded-lg bg-red-50 p-4 mb-6 border border-red-200">
-              <div className="text-sm text-red-700">{error}</div>
+        {filteredAndSortedTasks.length === 0 ? (
+          <div className="text-center py-16 card">
+            <div className="mx-auto h-16 w-16 rounded-full bg-slate-800 flex items-center justify-center mb-6">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+              </svg>
             </div>
-          )}
-
-          {tasks.length === 0 ? (
-            <div className="text-center py-16 bg-white rounded-2xl shadow-sm border border-gray-200">
-              <div className="mx-auto h-16 w-16 rounded-full bg-indigo-100 flex items-center justify-center mb-6">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                </svg>
-              </div>
-              <h3 className="text-xl font-medium text-slate-800">No tasks yet</h3>
-              <p className="mt-2 text-slate-500">Get started by creating a new task.</p>
-              <div className="mt-6">
-                <Link href="/tasks/create">
-                  <Button>Create Your First Task</Button>
-                </Link>
-              </div>
+            <h3 className="heading-tertiary">
+              {filters.search ? 'No tasks match your search' : 'No tasks found'}
+            </h3>
+            <p className="mt-2 text-body">
+              {filters.status === 'all' && !filters.search
+                ? 'Get started by creating a new task.'
+                : `No ${filters.status} tasks found${filters.search ? ` matching "${filters.search}"` : ''}.`}
+            </p>
+            <div className="mt-6">
+              <Link href="/tasks/create">
+                <Button variant="primary">Create New Task</Button>
+              </Link>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {tasks.map((task) => (
-                <div key={task.id} className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden transition-all duration-300 hover:shadow-lg">
-                  <TaskCard
-                    id={task.id}
-                    title={task.title}
-                    description={task.description}
-                    completed={task.completed}
-                    createdAt={task.createdAt}
-                    updatedAt={task.updatedAt}
-                    onToggle={(id, completed) => {
-                      setTasks(tasks.map(t =>
-                        t.id === id ? {...t, completed} : t
-                      ));
-                    }}
-                  />
-                  <div className="px-4 pb-4 flex justify-between">
-                    <Link href={`/tasks/${task.id}/edit`}>
-                      <Button variant="secondary" size="sm">Edit</Button>
-                    </Link>
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      onClick={() => handleDelete(task.id)}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </main>
+          </div>
+        ) : (
+          <TaskList
+            tasks={filteredAndSortedTasks}
+            onToggle={(id, completed) => {
+              setTasks(prevTasks => prevTasks.map(t =>
+                t.id === id ? {...t, status: completed ? 'completed' : 'pending'} : t
+              ));
+            }}
+            onDelete={handleDelete}
+          />
+        )}
       </div>
     </ProtectedRoute>
   );
